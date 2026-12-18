@@ -11,7 +11,11 @@ const {
   extractReadToken,
   shapeMorningPhoto,
   buildMorningPhotosPayload,
-  parseProjectId
+  parseProjectId,
+  inferBedroom,
+  isMiraNo1,
+  shouldGroupAsNo1Pair,
+  tagWorkItem
 } = require('../src/morning-photos');
 const { todayInBangkok } = require('../src/work-calendar');
 
@@ -22,6 +26,7 @@ t('早上定义是 photo_category=morning，不是时钟窗口', () => {
   assert.strictEqual(MORNING_CATEGORY, 'morning');
   assert.strictEqual(READ_SCOPE, 'morning_photos');
   assert.strictEqual(TIMEZONE, 'Asia/Bangkok');
+  assert.ok(MORNING_PHOTOS_SQL.includes('ANY($1::int[])'));
   assert.ok(MORNING_PHOTOS_SQL.includes("LOWER(TRIM(ph.photo_category)) = $3"));
   assert.ok(!/05:00|10:00/.test(MORNING_PHOTOS_SQL));
 });
@@ -122,6 +127,41 @@ t('项目 id 必须是正整数', () => {
   catch (e) { assert.strictEqual(e.status, 400); }
   try { parseProjectId('0'); assert.fail('should throw'); }
   catch (e) { assert.strictEqual(e.status, 400); }
+});
+
+t('3-room pool mira NO.1 是 3 卧室，2-room 是 2 卧室', () => {
+  assert.strictEqual(inferBedroom({ zh: '3-room pool', th: 'mira NO.1' }), 3);
+  assert.strictEqual(inferBedroom({ zh: '2-room', th: 'MIRA NO.1' }), 2);
+  assert.strictEqual(inferBedroom({ zh: 'MIRA  Garden 2room', th: 'MIRA  Garden' }), 2);
+  assert.strictEqual(isMiraNo1({ zh: '2-room', th: 'MIRA NO.1' }), true);
+  assert.strictEqual(isMiraNo1({ zh: '3-room pool', th: 'mira NO.1' }), true);
+  assert.strictEqual(isMiraNo1({ zh: 'MIRA  Garden 2room', th: 'MIRA  Garden' }), false);
+  const two = { id: 10, name: { zh: '2-room', th: 'MIRA NO.1' } };
+  const three = { id: 24, name: { zh: '3-room pool', th: 'mira NO.1' } };
+  const garden = { id: 25, name: { zh: 'MIRA  Garden 2room', th: 'MIRA  Garden' } };
+  assert.strictEqual(shouldGroupAsNo1Pair(two, three), true);
+  assert.strictEqual(shouldGroupAsNo1Pair(two, garden), false);
+  assert.strictEqual(tagWorkItem(null, 3), '3BR');
+  assert.ok(tagWorkItem('绑扎钢筋', 3).startsWith('3BR'));
+});
+
+t('3 室项目照片带 bedroom=3 和 3BR，不会进未分类默认 2 室', () => {
+  const payload = buildMorningPhotosPayload({
+    project: { id: 10, name: { zh: '2-room', th: 'MIRA NO.1' }, status: 'active' },
+    date: '2026-12-18',
+    rows: [
+      { id: 1, project_id: 10, photo_url: '/uploads/a.jpg', upload_time: '2026-12-18T01:00:00.000Z', report_date: '2026-12-18', photo_category: 'morning' },
+      { id: 2, project_id: 24, photo_url: '/uploads/b.jpg', upload_time: '2026-12-18T01:10:00.000Z', report_date: '2026-12-18', photo_category: 'morning' }
+    ],
+    baseUrl: 'https://winaii.com',
+    bedroomByProjectId: { 10: 2, 24: 3 }
+  });
+  assert.strictEqual(payload.photos[0].bedroom, 2);
+  assert.strictEqual(payload.photos[1].bedroom, 3);
+  assert.ok(payload.photos[1].work_item.includes('3BR'));
+  assert.strictEqual(payload.bedrooms[2], 1);
+  assert.strictEqual(payload.bedrooms[3], 1);
+  assert.strictEqual(payload.project.bedroom, 2);
 });
 
 console.log('\n全部通过：' + passed);

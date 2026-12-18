@@ -14,7 +14,9 @@ const {
   extractReadToken,
   buildMorningPhotosPayload,
   parsePositiveInt,
-  parseProjectId
+  parseProjectId,
+  inferBedroom,
+  shouldGroupAsNo1Pair
 } = require('./morning-photos');
 
 const wrap = fn => async (req, res) => {
@@ -60,9 +62,21 @@ async function loadProject(projectId) {
   return r.rows[0];
 }
 
-async function listMorningPhotos(project, date) {
+async function siblingProjects(project) {
+  const r = await pool.query('SELECT id, name, status FROM projects');
+  const grouped = r.rows.filter(p => shouldGroupAsNo1Pair(project, p));
+  return grouped.length ? grouped : [project];
+}
+
+async function listMorningPhotos(project, date, includeSiblings) {
+  const projects = includeSiblings ? await siblingProjects(project) : [project];
+  const ids = projects.map(p => Number(p.id));
+  const bedroomByProjectId = {};
+  projects.forEach(p => {
+    bedroomByProjectId[String(p.id)] = inferBedroom(p.name);
+  });
   const result = await pool.query(MORNING_PHOTOS_SQL, [
-    project.id,
+    ids,
     date,
     MORNING_CATEGORY
   ]);
@@ -70,7 +84,8 @@ async function listMorningPhotos(project, date) {
     project,
     date,
     rows: result.rows,
-    baseUrl: publicBaseUrl()
+    baseUrl: publicBaseUrl(),
+    bedroomByProjectId
   });
 }
 
@@ -86,7 +101,7 @@ router.get('/public/projects/:projectId/morning-photos', wrap(async (req, res) =
   }
   const date = resolveDate(req.query.date);
   const project = await loadProject(projectId);
-  res.json(await listMorningPhotos(project, date));
+  res.json(await listMorningPhotos(project, date, false));
 }));
 
 // GET /api/public/morning-photos?date=YYYY-MM-DD
@@ -95,7 +110,7 @@ router.get('/public/morning-photos', wrap(async (req, res) => {
   const tokenRow = await loadValidReadToken(extractReadToken(req));
   const date = resolveDate(req.query.date);
   const project = await loadProject(tokenRow.project_id);
-  res.json(await listMorningPhotos(project, date));
+  res.json(await listMorningPhotos(project, date, true));
 }));
 
 // POST /api/projects/:projectId/read-tokens

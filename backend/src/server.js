@@ -13,8 +13,15 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// 静态文件（照片）
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// 静态文件（照片）。生产环境通常由 Nginx 直接出 /uploads；本地同样允许跨域加载。
+// 照片 URL 无鉴权、无过期，官网 <img> / fetch 均可。
+app.use('/uploads', express.static(path.join(__dirname, '../uploads'), {
+  setHeaders(res) {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+}));
 
 // API路由
 app.use('/api', routes);

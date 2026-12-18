@@ -3391,3 +3391,4 @@ async function checkCircularDependency(client, processId, dependsOnId, visited =
 
 // ============ �ֳ����ţ���Ŀ��������Ŷӡ����塢�ɹ���֪ͨ ============
 router.use(require('./site-routes'));
+router.use(require('./morning-photos-routes'));
